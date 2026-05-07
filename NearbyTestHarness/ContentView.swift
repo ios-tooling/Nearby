@@ -5,37 +5,73 @@
 //  Created by Ben Gottlieb on 3/24/25.
 //
 
-import Nearby
-import Suite
+import NearbySwiftUI
+import SwiftUI
 
 struct ContentView: View {
-    var nearbyUI = NearbySession.UI.instance
+    @State private var nearby = NearbyModel()
+    @State private var counter = 0
 	
     var body: some View {
-        VStack {
-			Text(nearbyUI.isActive ? "Active" : "Idle")
-			AsyncButton(nearbyUI.isActive ? "Stop" : "Start") {
-				if nearbyUI.isActive {
-					await NearbySession.instance.stop()
-				} else {
-					await NearbySession.instance.start()
-				}
-			}
-			
-			AsyncButton("Update Discovery Info") {
-				await NearbyDevice.local.setProvisionedInfo(["Date": Date.now])
-			}
-			
-			VisibleDevicesList()
-			
-			LogList()
+        @Bindable var nearby = nearby
+
+        VStack(spacing: 12) {
+            HStack {
+                Button {
+                    Task {
+                        try? await nearby.broadcast(TestTextMessage(text: "Hello nearby peer", sentAt: .now))
+                    }
+                } label: {
+                    Label("Send Text", systemImage: "text.bubble")
+                }
+                .disabled(!hasConnectedPeers)
+
+                Button {
+                    counter += 1
+                    let value = counter
+                    Task {
+                        try? await nearby.broadcast(TestCounterMessage(value: value, sentAt: .now))
+                    }
+                } label: {
+                    Label("Send Counter", systemImage: "number.circle")
+                }
+                .disabled(!hasConnectedPeers)
+
+                Spacer()
+            }
+
+            HStack {
+                Toggle("Auto-connect new peers", isOn: $nearby.automaticallyConnectsDiscoveredPeers)
+                Toggle("Auto-reconnect known peers", isOn: $nearby.automaticallyReconnectsKnownPeers)
+            }
+            .toggleStyle(.switch)
+
+            NearbyDebugDashboard(model: nearby)
         }
         .padding()
-		.task { @NearbyActor in
-			NearbyDevice.local.setDiscoveryInfo(["Test": "Name"])
-			NearbyDevice.local.setProvisionedInfo(["Paired": "Yes"])
-			await NearbySession.instance.start()
-		}
+        .toolbar {
+            Button {
+                Task {
+                    await nearby.updateProvisionedInfo([
+                        "paired": .bool(true),
+                        "updatedAt": .string(Date.now.formatted())
+                    ])
+                }
+            } label: {
+                Label("Provision", systemImage: "person.crop.circle.badge.checkmark")
+            }
+        }
+        .task {
+            nearby.register(TestTextMessage.self)
+            nearby.register(TestCounterMessage.self)
+            try? await nearby.updateDiscoveryInfo(["test": "name"])
+            await nearby.updateProvisionedInfo(["paired": .bool(true)])
+            try? await nearby.start()
+        }
+    }
+
+    private var hasConnectedPeers: Bool {
+        nearby.peers.contains { $0.state.isConnected }
     }
 }
 

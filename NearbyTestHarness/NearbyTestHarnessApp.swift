@@ -6,15 +6,9 @@
 //
 
 import SwiftUI
-import Nearby
 
 @main
 struct NearbyTestHarnessApp: App {
-	init() {
-		Task { @NearbyActor in
-			await NearbySession.setup()
-		}
-	}
     var body: some Scene {
         WindowGroup {
             ContentView()

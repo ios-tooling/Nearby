@@ -11,23 +11,28 @@ let package = Package(
 			  .watchOS(.v10)
 		 ],
     products: [
-        // Products define the executables and libraries produced by a package, and make them visible to other packages.
         .library(
             name: "Nearby",
             targets: ["Nearby"]),
+        .library(
+            name: "NearbySwiftUI",
+            targets: ["NearbySwiftUI"]),
     ],
-    dependencies: [
-		.package(url: "https://github.com/ios-tooling/crossplatformkit.git", from: "1.0.13"),
-	   .package(url: "https://github.com/ios-tooling/suite.git", from: "1.2.17")
-    ],
+    dependencies: [],
     targets: [
-        // Targets are the basic building blocks of a package. A target can define a module or a test suite.
-        // Targets can depend on other targets in this package, and on products in packages which this package depends on.
+        .target(
+            name: "NearbyCore"),
         .target(
             name: "Nearby",
-				dependencies: [
-					.product(name: "Suite", package: "Suite"),
-					.product(name: "CrossPlatformKit", package: "CrossPlatformKit"),
-				]),
+            dependencies: ["NearbyCore"],
+            path: "Sources/NearbyMultipeer"),
+        .target(
+            name: "NearbySwiftUI",
+            dependencies: ["Nearby"],
+            path: "Sources/NearbySwiftUI"),
+        .testTarget(
+            name: "NearbyTests",
+            dependencies: ["Nearby"],
+            path: "Tests/NearbyTests"),
     ]
 )

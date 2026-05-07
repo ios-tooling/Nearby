@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		B50CE8E92D92353F004F81EF /* Nearby in Frameworks */ = {isa = PBXBuildFile; productRef = B50CE8E82D92353F004F81EF /* Nearby */; };
+		B5AA00012DD448E000000001 /* NearbySwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = B5AA00022DD448E000000002 /* NearbySwiftUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -40,6 +41,10 @@
 				NearbyTestHarnessTests/NearbyTestHarnessTests.swift,
 				NearbyTestHarnessUITests/NearbyTestHarnessUITests.swift,
 				NearbyTestHarnessUITests/NearbyTestHarnessUITestsLaunchTests.swift,
+				NearbyTests/NearbyConfigurationTests.swift,
+				NearbyTests/NearbyConnectionRoleTests.swift,
+				NearbyTests/NearbyMessageTests.swift,
+				NearbyTests/NearbyPeerTests.swift,
 			);
 			target = B50CE86E2D92336D004F81EF /* NearbyTestHarness */;
 		};
@@ -94,6 +99,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B50CE8E92D92353F004F81EF /* Nearby in Frameworks */,
+				B5AA00012DD448E000000001 /* NearbySwiftUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -156,6 +162,7 @@
 			name = NearbyTestHarness;
 			packageProductDependencies = (
 				B50CE8E82D92353F004F81EF /* Nearby */,
+				B5AA00022DD448E000000002 /* NearbySwiftUI */,
 			);
 			productName = NearbyTestHarness;
 			productReference = B50CE86F2D92336D004F81EF /* NearbyTestHarness.app */;
@@ -209,7 +216,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 1620;
-				LastUpgradeCheck = 1630;
+				LastUpgradeCheck = 2650;
 				TargetAttributes = {
 					B50CE86E2D92336D004F81EF = {
 						CreatedOnToolsVersion = 16.2;
@@ -652,6 +659,10 @@
 		B50CE8E82D92353F004F81EF /* Nearby */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Nearby;
+		};
+		B5AA00022DD448E000000002 /* NearbySwiftUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NearbySwiftUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
