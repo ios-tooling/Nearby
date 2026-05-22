@@ -7,6 +7,11 @@ struct NearbyConnectionRoleTests {
         #expect(!NearbyConnectionRole.shouldInvite(localDisplayName: "Simulator", remoteDisplayName: "Device"))
     }
 
+    @Test func caseVariantsHaveDeterministicWinner() {
+        #expect(NearbyConnectionRole.shouldInvite(localDisplayName: "device 2", remoteDisplayName: "Device 2"))
+        #expect(!NearbyConnectionRole.shouldInvite(localDisplayName: "Device 2", remoteDisplayName: "device 2"))
+    }
+
     @Test func activeConnectionStatesAreRecognized() {
         #expect(NearbyPeer.State.invited.isConnectionAttemptInProgress)
         #expect(NearbyPeer.State.connecting.isConnectionAttemptInProgress)

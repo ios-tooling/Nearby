@@ -49,6 +49,49 @@ struct NearbyMessageTests {
             _ = try registry.decode(Data([0, 1, 2, 3]))
         }
     }
+
+    @Test func unsupportedEnvelopeVersionThrowsTypedError() throws {
+        let envelope = NearbyMessageEnvelope(version: NearbyMessageEnvelope.currentVersion + 1, kind: TestMessage.kind, payload: Data())
+        let registry = NearbyMessageRegistry.withRegistered(TestMessage.self)
+
+        #expect(throws: NearbyError.malformedMessage("Unsupported envelope version \(envelope.version).")) {
+            _ = try registry.decode(envelope)
+        }
+    }
+
+    @Test func decodingAsWrongMessageTypeThrowsTypedError() throws {
+        let envelope = try NearbyMessageEnvelope.encode(OtherMessage())
+
+        #expect(throws: NearbyError.malformedMessage("Expected \(TestMessage.kind), received \(OtherMessage.kind).")) {
+            _ = try NearbyMessageRegistry().decode(envelope, as: TestMessage.self)
+        }
+    }
+
+    @Test func builtInPingMessageRoundTrips() throws {
+        let data = try Data(nearbyMessage: PingMessage())
+        var registry = NearbyMessageRegistry()
+        registry.register(PingMessage.self)
+
+        let decoded = try registry.decode(data) as? PingMessage
+
+        #expect(decoded == PingMessage())
+    }
+
+    @Test func builtInProvisionMessageRoundTripsJSONInfo() throws {
+        let message = ProvisionMessage(info: [
+            "name": .string("Device"),
+            "revision": .number(7),
+            "ready": .bool(true)
+        ])
+        let data = try Data(nearbyMessage: message)
+        var registry = NearbyMessageRegistry()
+        registry.register(ProvisionMessage.self)
+
+        let decoded = try registry.decode(data) as? ProvisionMessage
+
+        #expect(decoded == message)
+        #expect(decoded?.info.stringValues == ["name": "Device"])
+    }
 }
 
 private extension NearbyMessageRegistry {

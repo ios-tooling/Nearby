@@ -37,6 +37,7 @@ public final class NearbySession: NSObject, @unchecked Sendable {
     private var timeoutTasks: [NearbyPeer.ID: Task<Void, Never>] = [:]
     private var registry = NearbyMessageRegistry()
     private var localProvisionedInfo: [String: JSONValue] = [:]
+    private var currentDiscoveryInfo: [String: String]
     private var _automaticallyConnectsDiscoveredPeers: Bool
     private var _automaticallyReconnectsKnownPeers: Bool
 
@@ -44,6 +45,7 @@ public final class NearbySession: NSObject, @unchecked Sendable {
         self.configuration = configuration
         self.localPeerID = MCPeerID.nearbyLocalPeerID(displayName: configuration.peerDisplayName)
         self.logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Nearby", category: "Nearby")
+        self.currentDiscoveryInfo = configuration.discoveryInfo
         self._automaticallyConnectsDiscoveredPeers = configuration.automaticallyConnectsDiscoveredPeers
         self._automaticallyReconnectsKnownPeers = configuration.automaticallyReconnectsKnownPeers
         super.init()
@@ -65,18 +67,19 @@ public final class NearbySession: NSObject, @unchecked Sendable {
     public func start() async throws {
         let resolvedServiceType = try configuration.resolvedServiceType()
 
-        let shouldStart = lock.withLock {
+        let startState = lock.withLock {
             if isActive { return false }
             serviceType = resolvedServiceType
             return true
         }
 
-        guard shouldStart else { return }
+        guard startState else { return }
+        let discoveryInfo = lock.withLock { currentDiscoveryInfo }
 
         let browser = MCNearbyServiceBrowser(peer: localPeerID, serviceType: resolvedServiceType)
         let advertiser = MCNearbyServiceAdvertiser(
             peer: localPeerID,
-            discoveryInfo: configuration.discoveryInfo,
+            discoveryInfo: discoveryInfo,
             serviceType: resolvedServiceType
         )
 
@@ -127,7 +130,13 @@ public final class NearbySession: NSObject, @unchecked Sendable {
     }
 
     public func updateDiscoveryInfo(_ discoveryInfo: [String: String]) async throws {
-        let resolvedServiceType = try serviceType ?? configuration.resolvedServiceType()
+        let advertiserState = lock.withLock {
+            currentDiscoveryInfo = discoveryInfo
+            return (isActive, serviceType)
+        }
+
+        guard advertiserState.0 else { return }
+        let resolvedServiceType = try advertiserState.1 ?? configuration.resolvedServiceType()
 
         let advertiser = MCNearbyServiceAdvertiser(
             peer: localPeerID,
@@ -288,13 +297,13 @@ public final class NearbySession: NSObject, @unchecked Sendable {
                 try? await Task.sleep(for: pingPolicy.interval)
                 guard !Task.isCancelled else { return }
                 try? await self?.send(PingMessage(), to: peer.id)
-                self?.scheduleTimeout(for: peer.id, timeout: pingPolicy.timeout)
             }
         }
 
         lock.withLock {
             pingTasks[peer.id] = task
         }
+        scheduleTimeout(for: peer.id, timeout: pingPolicy.timeout)
     }
 
     private func scheduleTimeout(for peerID: NearbyPeer.ID, timeout: Duration?) {
@@ -305,7 +314,7 @@ public final class NearbySession: NSObject, @unchecked Sendable {
             timeoutTasks[peerID] = Task { [weak self] in
                 try? await Task.sleep(for: timeout)
                 guard !Task.isCancelled, let self else { return }
-                let peer = self.markPeerDisconnected(peerID)
+                let peer = self.disconnectTimedOutPeer(peerID)
                 if let peer {
                     self.eventBroker.emit(.peerDisconnected(peer))
                 }
@@ -313,30 +322,38 @@ public final class NearbySession: NSObject, @unchecked Sendable {
         }
     }
 
+    private func disconnectTimedOutPeer(_ peerID: NearbyPeer.ID) -> NearbyPeer? {
+        let state: (NearbyPeer, MCSession?)? = lock.withLock {
+            guard var peer = peerStore[peerID], peer.state.isConnected else { return nil }
+
+            NearbyPeerLifecycle.markDisconnected(&peer, at: .now)
+            peerStore[peerID] = peer
+
+            let session = sessions[peerID]
+            sessions[peerID] = nil
+            pingTasks[peerID]?.cancel()
+            pingTasks[peerID] = nil
+            timeoutTasks[peerID]?.cancel()
+            timeoutTasks[peerID] = nil
+
+            return (peer, session)
+        }
+
+        state?.1?.disconnect()
+        return state?.0
+    }
+
     private func markPeerDisconnected(_ peerID: NearbyPeer.ID) -> NearbyPeer? {
         lock.withLock {
             guard var peer = peerStore[peerID] else { return nil }
-            peer.state = .disconnected
-            peer.disconnectedAt = .now
+            NearbyPeerLifecycle.markDisconnected(&peer, at: .now)
             peerStore[peerID] = peer
             return peer
         }
     }
 
     private func markAllKnownPeersOffline() -> [NearbyPeer] {
-        let now = Date.now
-        var changedPeers: [NearbyPeer] = []
-
-        for peerID in peerStore.keys {
-            guard var peer = peerStore[peerID], peer.state != .offline else { continue }
-
-            peer.state = .offline
-            peer.disconnectedAt = now
-            peerStore[peerID] = peer
-            changedPeers.append(peer)
-        }
-
-        return changedPeers
+        NearbyPeerLifecycle.markAllKnownPeersOffline(&peerStore, at: .now)
     }
 }
 
@@ -344,7 +361,7 @@ extension NearbySession: MCNearbyServiceBrowserDelegate {
     public func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
         let existingPeer = peer(for: peerID)
         let activeSessionExists = hasSession(for: peerID)
-        let discoveryState = existingPeer?.state.isConnectionAttemptInProgress == true && activeSessionExists ? existingPeer?.state : .discovered
+        let discoveryState = NearbyPeerLifecycle.discoveryState(existingPeer: existingPeer, activeSessionExists: activeSessionExists)
         let discoveredPeer = upsertPeer(peerID: peerID, discoveryInfo: info, state: discoveryState)
         eventBroker.emit(.peerDiscovered(discoveredPeer))
 
