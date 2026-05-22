@@ -11,7 +11,7 @@ public struct NearbyPeer: Identifiable, Hashable, Sendable {
         public var description: String { rawValue }
     }
 
-    public enum State: Int, Codable, Comparable, CustomStringConvertible, Sendable {
+    public enum State: Int, Codable, CustomStringConvertible, Sendable {
         case unknown
         case discovered
         case invited
@@ -20,10 +20,6 @@ public struct NearbyPeer: Identifiable, Hashable, Sendable {
         case provisioned
         case disconnected
         case offline
-
-        public static func < (lhs: State, rhs: State) -> Bool {
-            lhs.rawValue < rhs.rawValue
-        }
 
         public var description: String {
             switch self {

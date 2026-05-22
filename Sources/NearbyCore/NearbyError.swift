@@ -29,7 +29,7 @@ public enum NearbyError: Error, Equatable, LocalizedError, Sendable {
         case .failedToSendMessage(let reason):
             "Failed to send message: \(reason)"
         case .peerNotConnected(let id):
-            "Peer is not connected: \(id.rawValue)"
+            "Peer is not connected: \(id)"
         case .unknownMessageKind(let kind):
             "Unknown message kind: \(kind)"
         case .malformedMessage(let reason):

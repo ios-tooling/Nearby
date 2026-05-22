@@ -9,7 +9,7 @@ import NearbySwiftUI
 import SwiftUI
 
 struct ContentView: View {
-    @State private var nearby = NearbyModel()
+    @State private var nearby = NearbyModel(session: NearbySession())
     @State private var counter = 0
 	
     var body: some View {

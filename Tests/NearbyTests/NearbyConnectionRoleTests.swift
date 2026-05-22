@@ -1,15 +1,32 @@
+import MultipeerConnectivity
 import Testing
 @testable import Nearby
 
 struct NearbyConnectionRoleTests {
     @Test func lowerDisplayNameInitiatesConnection() {
-        #expect(NearbyConnectionRole.shouldInvite(localDisplayName: "Device", remoteDisplayName: "Simulator"))
-        #expect(!NearbyConnectionRole.shouldInvite(localDisplayName: "Simulator", remoteDisplayName: "Device"))
+        let device = MCPeerID(displayName: "Device")
+        let simulator = MCPeerID(displayName: "Simulator")
+
+        #expect(NearbyConnectionRole.shouldInvite(local: device, remote: simulator))
+        #expect(!NearbyConnectionRole.shouldInvite(local: simulator, remote: device))
     }
 
     @Test func caseVariantsHaveDeterministicWinner() {
-        #expect(NearbyConnectionRole.shouldInvite(localDisplayName: "device 2", remoteDisplayName: "Device 2"))
-        #expect(!NearbyConnectionRole.shouldInvite(localDisplayName: "Device 2", remoteDisplayName: "device 2"))
+        let lower = MCPeerID(displayName: "device 2")
+        let upper = MCPeerID(displayName: "Device 2")
+
+        #expect(NearbyConnectionRole.shouldInvite(local: lower, remote: upper))
+        #expect(!NearbyConnectionRole.shouldInvite(local: upper, remote: lower))
+    }
+
+    @Test func identicalDisplayNamesProduceOppositeAnswersOnEachSide() {
+        let a = MCPeerID(displayName: "iPhone")
+        let b = MCPeerID(displayName: "iPhone")
+
+        let aInvitesB = NearbyConnectionRole.shouldInvite(local: a, remote: b)
+        let bInvitesA = NearbyConnectionRole.shouldInvite(local: b, remote: a)
+
+        #expect(aInvitesB != bInvitesA)
     }
 
     @Test func activeConnectionStatesAreRecognized() {

@@ -22,12 +22,15 @@ public final class NearbyModel {
     private let session: NearbySession
     @ObservationIgnored private nonisolated(unsafe) var eventTask: Task<Void, Never>?
 
-    public init(session: NearbySession = .shared) {
+    public init(session: NearbySession) {
         self.session = session
         self.isActive = session.isActive
         self.peers = session.peers
         self.automaticallyConnectsDiscoveredPeers = session.automaticallyConnectsDiscoveredPeers
         self.automaticallyReconnectsKnownPeers = session.automaticallyReconnectsKnownPeers
+        if session.isActive {
+            log.append(NearbyLogEntry(message: "Session already active"))
+        }
         startObserving()
     }
 
@@ -69,11 +72,10 @@ public final class NearbyModel {
 
     private func startObserving() {
         eventTask?.cancel()
-        eventTask = Task { [weak self] in
-            guard let self else { return }
-
-            for await event in session.events {
-                apply(event)
+        let stream = session.events()
+        eventTask = Task { @MainActor [weak self] in
+            for await event in stream {
+                self?.apply(event)
             }
         }
     }

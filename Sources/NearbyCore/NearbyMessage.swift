@@ -18,15 +18,15 @@ public struct NearbyMessageEnvelope: Codable, Hashable, Sendable {
     }
 }
 
-public struct NearbyMessageRegistry: @unchecked Sendable {
+public final class NearbyMessageRegistry: @unchecked Sendable {
     private var registeredMessageKinds: [String: any NearbyMessage.Type] = [:]
-    private var decoder: JSONDecoder
+    private let decoder: JSONDecoder
 
     public init(decoder: JSONDecoder = JSONDecoder()) {
         self.decoder = decoder
     }
 
-    public mutating func register<Message: NearbyMessage>(_ type: Message.Type) {
+    public func register<Message: NearbyMessage>(_ type: Message.Type) {
         registeredMessageKinds[type.kind] = type
     }
 

@@ -16,7 +16,7 @@ The primary API is an async event stream:
 let session = NearbySession(configuration: .init(serviceType: "nearby"))
 try await session.start()
 
-for await event in session.events {
+for await event in session.events() {
     // React to discovery, connection, message, and error events.
 }
 ```

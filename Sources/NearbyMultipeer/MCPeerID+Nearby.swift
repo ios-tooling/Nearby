@@ -16,7 +16,7 @@ extension MCPeerID {
         }
 
         let peerID = MCPeerID(displayName: displayName)
-        if let data = try? NSKeyedArchiver.archivedData(withRootObject: peerID, requiringSecureCoding: false) {
+        if let data = try? NSKeyedArchiver.archivedData(withRootObject: peerID, requiringSecureCoding: true) {
             UserDefaults.standard.set(data, forKey: defaultsKey)
         }
 

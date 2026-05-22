@@ -67,17 +67,11 @@ public struct NearbyPeerRow: View {
             }
 
             if !peer.discoveryInfo.isEmpty {
-                Text(peer.discoveryInfo.description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                NearbyKeyValueList(entries: peer.discoveryInfo.map { ($0.key, $0.value) })
             }
 
             if !peer.provisionedInfo.isEmpty {
-                Text(peer.provisionedInfo.description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                NearbyKeyValueList(entries: peer.provisionedInfo.map { ($0.key, String(describing: $0.value)) })
             }
         }
         .padding(.vertical, 4)
@@ -109,13 +103,41 @@ public struct NearbyLogView: View {
             List(entries) { entry in
                 Text(entry.message)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(entry.level == .error ? .red : .green)
+                    .foregroundStyle(color(for: entry.level))
                     .id(entry.id)
             }
             .listStyle(.plain)
             .onChange(of: entries.count) {
                 if let last = entries.last {
                     proxy.scrollTo(last.id, anchor: .bottom)
+                }
+            }
+        }
+    }
+
+    private func color(for level: NearbyLogEntry.Level) -> Color {
+        switch level {
+        case .error: .red
+        case .warning: .orange
+        case .info: .primary
+        case .debug: .secondary
+        }
+    }
+}
+
+struct NearbyKeyValueList: View {
+    let entries: [(key: String, value: String)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(entries.sorted(by: { $0.key < $1.key }), id: \.key) { entry in
+                HStack(spacing: 4) {
+                    Text(entry.key)
+                        .font(.caption.bold())
+                    Text(entry.value)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
         }
@@ -134,7 +156,7 @@ public struct NearbyDebugDashboard: View {
             NearbySessionControls(model: model)
             NearbyPeerList(peers: model.peers)
             NearbyLogView(entries: model.log)
-                .frame(minHeight: 160)
+                .layoutPriority(1)
         }
     }
 }

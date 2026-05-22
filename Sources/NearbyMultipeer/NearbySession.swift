@@ -4,10 +4,12 @@ import NearbyCore
 import os
 
 public final class NearbySession: NSObject, @unchecked Sendable {
-    public static let shared = NearbySession()
-
     public let configuration: NearbyConfiguration
-    public var events: AsyncStream<NearbyEvent> { eventBroker.stream() }
+
+    /// Returns a fresh subscription. Each call creates a new stream; late subscribers
+    /// do not replay prior events — read `isActive` and `peers` for current state.
+    public func events() -> AsyncStream<NearbyEvent> { eventBroker.stream() }
+
     public var peers: [NearbyPeer] {
         lock.withLock { peerStore.values.sorted { $0.displayName < $1.displayName } }
     }
@@ -203,11 +205,13 @@ public final class NearbySession: NSObject, @unchecked Sendable {
     private func session(for peerID: MCPeerID) -> MCSession {
         let id = peerID.nearbyID
 
-        return lock.withLock {
-            if let session = sessions[id] { return session }
+        if let existing = lock.withLock({ sessions[id] }) { return existing }
 
-            let session = MCSession(peer: localPeerID, securityIdentity: nil, encryptionPreference: .optional)
-            session.delegate = self
+        let session = MCSession(peer: localPeerID, securityIdentity: nil, encryptionPreference: .optional)
+        session.delegate = self
+
+        return lock.withLock {
+            if let existing = sessions[id] { return existing }
             sessions[id] = session
             peerIDs[id] = peerID
             return session
@@ -215,22 +219,7 @@ public final class NearbySession: NSObject, @unchecked Sendable {
     }
 
     private func shouldInvite(_ peerID: MCPeerID) -> Bool {
-        NearbyConnectionRole.shouldInvite(
-            localDisplayName: localPeerID.displayName,
-            remoteDisplayName: peerID.displayName
-        )
-    }
-
-    private func peer(for peerID: MCPeerID) -> NearbyPeer? {
-        lock.withLock {
-            peerStore[peerID.nearbyID]
-        }
-    }
-
-    private func hasSession(for peerID: MCPeerID) -> Bool {
-        lock.withLock {
-            sessions[peerID.nearbyID] != nil
-        }
+        NearbyConnectionRole.shouldInvite(local: localPeerID, remote: peerID)
     }
 
     private func shouldAutomaticallyInvite(existingPeer: NearbyPeer?) -> Bool {
@@ -359,8 +348,9 @@ public final class NearbySession: NSObject, @unchecked Sendable {
 
 extension NearbySession: MCNearbyServiceBrowserDelegate {
     public func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
-        let existingPeer = peer(for: peerID)
-        let activeSessionExists = hasSession(for: peerID)
+        let (existingPeer, activeSessionExists) = lock.withLock {
+            (peerStore[peerID.nearbyID], sessions[peerID.nearbyID] != nil)
+        }
         let discoveryState = NearbyPeerLifecycle.discoveryState(existingPeer: existingPeer, activeSessionExists: activeSessionExists)
         let discoveredPeer = upsertPeer(peerID: peerID, discoveryInfo: info, state: discoveryState)
         eventBroker.emit(.peerDiscovered(discoveredPeer))
@@ -428,7 +418,7 @@ extension NearbySession: MCSessionDelegate {
             eventBroker.emit(.peerConnecting(peer))
 
         case .connected:
-            let peer = upsertPeer(peerID: peerID, state: localProvisionedInfo.isEmpty ? .connected : .provisioned) {
+            let peer = upsertPeer(peerID: peerID, state: .connected) {
                 $0.lastConnectedAt = .now
                 $0.disconnectedAt = nil
             }
@@ -461,25 +451,25 @@ extension NearbySession: MCSessionDelegate {
             let envelope = try NearbyMessageEnvelope.decode(from: data)
             let message = try lock.withLock { try registry.decode(envelope) }
 
-            if let provision = message as? ProvisionMessage {
+            switch envelope.kind {
+            case ProvisionMessage.kind:
+                let provision = message as? ProvisionMessage
                 let peer = upsertPeer(peerID: peerID, state: .provisioned) {
-                    $0.provisionedInfo = provision.info
+                    if let provision { $0.provisionedInfo = provision.info }
                 }
                 eventBroker.emit(.peerUpdated(peer))
-                return
-            }
 
-            if message is PingMessage {
+            case PingMessage.kind:
                 let peer = upsertPeer(peerID: peerID) {
                     $0.lastPingReceivedAt = .now
                 }
                 scheduleTimeout(for: peer.id, timeout: configuration.pingPolicy?.timeout)
                 eventBroker.emit(.pingReceived(from: peer))
-                return
-            }
 
-            let peer = upsertPeer(peerID: peerID)
-            eventBroker.emit(.messageReceived(message, from: peer))
+            default:
+                let peer = upsertPeer(peerID: peerID)
+                eventBroker.emit(.messageReceived(message, from: peer))
+            }
         } catch let error as NearbyError {
             eventBroker.emit(.error(error))
         } catch {

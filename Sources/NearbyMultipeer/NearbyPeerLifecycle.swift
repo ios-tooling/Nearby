@@ -18,13 +18,12 @@ enum NearbyPeerLifecycle {
     static func markAllKnownPeersOffline(_ peers: inout [NearbyPeer.ID: NearbyPeer], at date: Date) -> [NearbyPeer] {
         var changedPeers: [NearbyPeer] = []
 
-        for peerID in peers.keys {
-            guard var peer = peers[peerID], peer.state != .offline else { continue }
-
-            peer.state = .offline
-            peer.disconnectedAt = date
-            peers[peerID] = peer
-            changedPeers.append(peer)
+        for (peerID, peer) in peers where peer.state != .offline {
+            var updated = peer
+            updated.state = .offline
+            updated.disconnectedAt = date
+            peers[peerID] = updated
+            changedPeers.append(updated)
         }
 
         return changedPeers

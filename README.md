@@ -49,7 +49,7 @@ let nearby = NearbySession(
 nearby.register(ColorMessage.self)
 try await nearby.start()
 
-for await event in nearby.events {
+for await event in nearby.events() {
     switch event {
     case .peerDiscovered(let peer):
         print("Discovered \(peer.displayName)")
@@ -76,7 +76,9 @@ import NearbySwiftUI
 import SwiftUI
 
 struct ContentView: View {
-    @State private var nearby = NearbyModel()
+    @State private var nearby = NearbyModel(
+        session: NearbySession(configuration: .init(serviceType: "nearby"))
+    )
 
     var body: some View {
         NearbyDebugDashboard(model: nearby)
@@ -87,7 +89,7 @@ struct ContentView: View {
 }
 ```
 
-`NearbyModel` observes the public `NearbySession.events` stream and keeps `isActive`, `peers`, and `log` updated for SwiftUI.
+`NearbyModel` observes the public `NearbySession.events()` stream and keeps `isActive`, `peers`, and `log` updated for SwiftUI.
 
 ## Public API
 

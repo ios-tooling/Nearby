@@ -22,16 +22,6 @@ struct NearbyPeerTests {
         #expect(NearbyPeer.State.offline.description == "Offline")
     }
 
-    @Test func stateOrderingReflectsLifecycleProgression() {
-        #expect(NearbyPeer.State.unknown < .discovered)
-        #expect(NearbyPeer.State.discovered < .invited)
-        #expect(NearbyPeer.State.invited < .connecting)
-        #expect(NearbyPeer.State.connecting < .connected)
-        #expect(NearbyPeer.State.connected < .provisioned)
-        #expect(NearbyPeer.State.provisioned < .disconnected)
-        #expect(NearbyPeer.State.disconnected < .offline)
-    }
-
     @Test func peerIDsAreStableRawValues() {
         let id = NearbyPeer.ID(rawValue: "Ben's Mac")
         let peer = NearbyPeer(id: id, displayName: "Ben's Mac")

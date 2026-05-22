@@ -2,6 +2,7 @@ import Foundation
 
 public enum JSONValue: Codable, Hashable, Sendable {
     case string(String)
+    // All numeric JSON values decode to Double; integers above 2^53 lose precision.
     case number(Double)
     case bool(Bool)
     case object([String: JSONValue])
