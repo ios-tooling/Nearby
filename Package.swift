@@ -34,5 +34,9 @@ let package = Package(
             name: "NearbyTests",
             dependencies: ["Nearby"],
             path: "Tests/NearbyTests"),
+        .testTarget(
+            name: "NearbySwiftUITests",
+            dependencies: ["NearbySwiftUI"],
+            path: "Tests/NearbySwiftUITests"),
     ]
 )
