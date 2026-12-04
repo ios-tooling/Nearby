@@ -13,7 +13,11 @@ Nearby is split into three package targets:
 The primary API is an async event stream:
 
 ```swift
-let session = NearbySession(configuration: .init(serviceType: "nearby", sharedKey: pairKey))
+let session = try NearbySession(
+    configuration: .init(serviceType: "nearby", role: .browser),
+    pairing: pairing,
+    trustedPeerID: selectedPeer.id
+)
 let events = session.events()
 try await session.start()
 
@@ -30,6 +34,11 @@ for await event in events {
 - ``NearbyConfiguration``
 - ``NearbyEvent``
 - ``NearbyPeer``
+
+### Device pairing
+
+- ``NearbyPairing``
+- ``NearbyTrustedPeer``
 
 ### Messages
 

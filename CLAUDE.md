@@ -39,6 +39,10 @@ Use `NearbySession` to start and stop discovery, connect to a peer, and send mes
 
 `NearbyNetworkTransport` owns the Bonjour listener and browser appropriate to the configured role. `NearbyNetworkConnection` wraps an individual Network.framework connection. Keep the dispatch queue required by Network.framework inside the adapter. Use the injected transport for deterministic session tests.
 
+### Device trust
+
+`NearbyPairing` owns enrollment and revocation. The trusted session initializer selects one stored peer. Preserve the distinction between discovery metadata, the enrollment preview presented to the user, and the peer record used to authenticate connections. The Keychain backend fails closed. Inject the test backend to exercise pairing in unsigned test runners.
+
 ### Messages
 
 After the versioned hello exchange, message traffic is wrapped in `NearbyMessageEnvelope { version, kind, payload }`. Custom message types conform to `NearbyMessage` (Codable + Hashable + Sendable + static `kind`) and **must be registered before** a peer can decode them — `session.register(MyMessage.self)`. Two built-in messages are auto-registered in the `NearbySession` initializer: `PingMessage` (`nearby.ping`) and `ProvisionMessage` (`nearby.provision`). Don't reuse those kind strings.
@@ -64,4 +68,4 @@ After the versioned hello exchange, message traffic is wrapped in `NearbyMessage
 
 ## Info.plist requirements (test harness & any consuming app)
 
-Declare the service (for example, `_nearby._tcp`) in `NSBonjourServices` and provide `NSLocalNetworkUsageDescription`. A sandboxed macOS harness needs the appropriate incoming and outgoing networking entitlements. A service type may be inferred from the first TCP entry. Supply the same random 32-byte key to the two endpoints before starting the transport.
+Declare the service (for example, `_nearby._tcp`) in `NSBonjourServices` and provide `NSLocalNetworkUsageDescription`. A sandboxed macOS harness needs the appropriate incoming and outgoing networking entitlements. A service type may be inferred from the first TCP entry. For trusted sessions, select a locally enrolled peer at both ends. The manual-key API expects the same random 32-byte key at both ends.

@@ -22,19 +22,31 @@ Declare the TCP service used for discovery and explain its purpose to the user. 
 </array>
 ```
 
-## Configure the connection
+## Pair two devices
 
-Provision the same cryptographically random 32-byte key on the two endpoints over a trusted channel. Supply a different key for each independently trusted pair. Every holder of a key can authenticate as a peer in that session. Protect persistent keys in Keychain. Device enrollment, key distribution, and revocation are responsibilities of the host app in this version.
+Use trusted-peer sessions when a user selects a specific device to receive private messages. Each installation has a persistent identity. A trusted session accepts one enrolled peer. Choose the peer by its saved ID. Display names can be duplicated or changed.
 
-For a service hosted on a Mac, use `.advertiser` there and `.browser` on the client. The default `.automatic` role does both. Set `automaticallyConnectsDiscoveredPeers` and `automaticallyReconnectsKnownPeers` to false to let the user select a discovered peer with `try await nearby.connect(to: peer)`. Opt into peer-to-peer Wi-Fi with `includePeerToPeer` when the application needs it.
-
-In the examples, `pairKey` is the provisioned 32-byte `Data` value:
+1. On the Mac, create an invitation with `pairing.createInvitation(displayName:)` and give it to the intended iPhone over a trusted channel. The invitation contains a secret and expires after five minutes. Keep it out of logs and public Bonjour metadata.
+2. On the iPhone, inspect the invitation with `NearbyPairing.inspectInvitation(_:)`, show the claimed name and ID, and ask the user to approve. Call `pairing.acceptInvitation(_:displayName:)` and return its response to the Mac over the trusted channel.
+3. On the Mac, inspect the returned response with `NearbyPairing.inspectResponse(_:)`. After the user confirms the intended iPhone, call `pairing.confirmResponse(_:)`. The Mac can cancel its outstanding invitation with `pairing.rejectInvitation(_:)`.
+4. On subsequent launches, read `try pairing.trustedPeers()` and construct a session for the selected peer. Use `.advertiser` on the Mac and `.browser` on the iPhone. Both endpoints must complete enrollment before application messages can pass.
 
 ```swift
-let nearby = NearbySession(
-    configuration: NearbyConfiguration(serviceType: "nearby", sharedKey: pairKey)
+let pairing = NearbyPairing()
+let nearby = try NearbySession(
+    configuration: .init(serviceType: "nearby", role: .browser),
+    pairing: pairing,
+    trustedPeerID: selectedPeer.id
 )
 ```
+
+The framework stores the device identity and enrolled peers in the app's device-only Keychain. Use a signed app for end-to-end testing with real Keychain storage. To forget a peer, call `try pairing.revoke(selectedPeer.id)`. Enroll again to trust a replacement device. If you want to clear the peer from both lists, revoke it on each device.
+
+## Other connection options
+
+The default `.automatic` role advertises and browses. Disable `automaticallyConnectsDiscoveredPeers` and `automaticallyReconnectsKnownPeers` to select a discovered peer manually with `try await nearby.connect(to: peer)`. Opt into peer-to-peer Wi-Fi with `includePeerToPeer`.
+
+For apps that manage their own keys, the existing `NearbySession(configuration:)` API accepts a cryptographically random 32-byte `sharedKey`. Every holder of that key can authenticate. Use a distinct key for each independently trusted pair.
 
 If `serviceType` is omitted, `NearbyConfiguration` attempts to infer the first TCP service from `NSBonjourServices`.
 
@@ -49,8 +61,10 @@ struct ColorMessage: NearbyMessage {
     var name: String
 }
 
-let nearby = NearbySession(
-    configuration: NearbyConfiguration(serviceType: "nearby", sharedKey: pairKey)
+let nearby = try NearbySession(
+    configuration: .init(serviceType: "nearby", role: .browser),
+    pairing: pairing,
+    trustedPeerID: selectedPeer.id
 )
 
 nearby.register(ColorMessage.self)
@@ -86,10 +100,8 @@ import SwiftUI
 struct ContentView: View {
     @State private var nearby: NearbyModel
 
-    init(pairKey: Data) {
-        _nearby = State(initialValue: NearbyModel(session: NearbySession(
-            configuration: .init(serviceType: "nearby", sharedKey: pairKey)
-        )))
+    init(session: NearbySession) {
+        _nearby = State(initialValue: NearbyModel(session: session))
     }
 
     var body: some View {
@@ -107,7 +119,7 @@ struct ContentView: View {
 
 Upgrade both endpoints together. The wire protocol, peer identifiers, and discovery records change with this transport. A legacy MultipeerConnectivity client and a Network.framework client cannot exchange messages. Applications that store peer IDs should rediscover peers. Existing typed messages, registration, broadcast, and asynchronous peer events continue to use the Nearby API.
 
-Pass a shared key before starting a session. Connections use TLS 1.2 with the AES-128-GCM pre-shared-key cipher suite, and Nearby checks the negotiated suite before exchanging messages. This cipher suite does not provide forward secrecy. A compromised key can expose previously captured traffic, so use a temporary key for harness testing. Bonjour discovery metadata is public. Store private data in messages sent after connection. Each frame has a four-byte big-endian length and up to 1 MiB of payload, including envelope overhead. Split larger transfers into bounded messages in the application protocol.
+Use a trusted-peer session or supply an app-managed shared key before starting a session. Connections use TLS 1.2 with the AES-128-GCM pre-shared-key cipher suite, and Nearby checks the negotiated suite before exchanging messages. This cipher suite does not provide forward secrecy. A compromised key can expose previously captured traffic, including traffic from before revocation. Bonjour discovery metadata is public. Store private data in messages sent after connection. Each frame has a four-byte big-endian length and up to 1 MiB of payload, including envelope overhead. Split larger transfers into bounded messages in the application protocol.
 
 The package targets iOS 17, macOS 14 and watchOS 10. watchOS limits low-level networking and Bonjour on physical watches to specific use cases. Check eligibility for your watch app. [Apple TN3135](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos)
 
@@ -117,6 +129,7 @@ The main public types are:
 
 - `NearbySession`
 - `NearbyConfiguration`
+- `NearbyPairing` and `NearbyTrustedPeer`
 - `NearbyPeer`
 - `NearbyEvent`
 - `NearbyMessage`
@@ -159,11 +172,23 @@ To exercise actual Bonjour discovery and a typed message round trip on a Mac wit
 NEARBY_BONJOUR_TEST=1 swift test --filter NearbyBonjourIntegrationTests
 ```
 
-Build the macOS harness without local code signing requirements:
+To verify actual Keychain persistence and rejection of stale writes on a test runner with Keychain access, run:
+
+```sh
+NEARBY_KEYCHAIN_TEST=1 swift test --filter liveKeychainRejectsStaleRevisions
+```
+
+To compile the macOS harness without signing it:
 
 ```sh
 xcodebuild -scheme NearbyTestHarness -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
 ```
+
+### Testing across an iPhone and Mac
+
+Install the harness on both devices and allow local network access. Complete the invitation and response exchange, select the enrolled device at each end, then start the advertiser on the Mac and the browser on the phone. Connect to the Mac and send a test message in each direction. Stop both apps, relaunch, and repeat using the saved peers. Finally revoke the iPhone on the Mac while connected and try sending again. Re-enroll both devices to restore the connection.
+
+Run the shared-LAN test first. Test `includePeerToPeer` separately away from a shared router. Record the OS versions, whether the phone was locked or the Mac asleep, and whether a connection resumed after waking or opening the apps.
 
 ## Troubleshooting
 

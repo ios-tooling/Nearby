@@ -19,6 +19,7 @@ public struct NearbyMessageEnvelope: Codable, Hashable, Sendable {
 }
 
 public final class NearbyMessageRegistry: @unchecked Sendable {
+    private let lock = NSLock()
     private var registeredMessageKinds: [String: any NearbyMessage.Type] = [:]
     private let decoder: JSONDecoder
 
@@ -27,7 +28,8 @@ public final class NearbyMessageRegistry: @unchecked Sendable {
     }
 
     public func register<Message: NearbyMessage>(_ type: Message.Type) {
-        registeredMessageKinds[type.kind] = type
+        let kind = type.kind
+        lock.withLock { registeredMessageKinds[kind] = type }
     }
 
     public func decode(_ envelope: NearbyMessageEnvelope) throws -> any NearbyMessage {
@@ -35,7 +37,7 @@ public final class NearbyMessageRegistry: @unchecked Sendable {
             throw NearbyError.malformedMessage("Unsupported envelope version \(envelope.version).")
         }
 
-        guard let kind = registeredMessageKinds[envelope.kind] else {
+        guard let kind = lock.withLock({ registeredMessageKinds[envelope.kind] }) else {
             throw NearbyError.unknownMessageKind(envelope.kind)
         }
 

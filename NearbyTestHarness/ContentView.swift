@@ -9,15 +9,65 @@ import CryptoKit
 import NearbySwiftUI
 import SwiftUI
 
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-import UniformTypeIdentifiers
-#endif
-
 struct ContentView: View {
+    private enum Mode: String {
+        case trustedDevices
+        case sharedKey
+    }
+
+    @State private var mode: Mode = .trustedDevices
     @State private var nearby: NearbyModel?
+    @State private var sessionRole: NearbyConfiguration.Role = .automatic
+    @State private var trustedPeer: NearbyTrustedPeer?
+    @State private var isStarting = false
+
+    var body: some View {
+        Group {
+            if let nearby {
+                SessionView(nearby: nearby, role: sessionRole, trustedPeer: trustedPeer) {
+                    self.nearby = nil
+                    trustedPeer = nil
+                }
+            } else {
+                VStack {
+                    Picker("Connection mode", selection: $mode) {
+                        Text("Trusted Devices").tag(Mode.trustedDevices)
+                        Text("Shared Key").tag(Mode.sharedKey)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(isStarting)
+
+                    switch mode {
+                    case .trustedDevices:
+                        TrustedDeviceSetup(start: start)
+                    case .sharedKey:
+                        SharedKeySetup { session, role in
+                            try await start(session, role: role, trustedPeer: nil)
+                        }
+                    }
+                }
+            }
+        }
+        .padding()
+    }
+
+    private func start(_ session: NearbySession, role: NearbyConfiguration.Role, trustedPeer: NearbyTrustedPeer?) async throws {
+        isStarting = true
+        defer { isStarting = false }
+        let nearby = NearbyModel(session: session)
+        nearby.register(TestTextMessage.self)
+        nearby.register(TestCounterMessage.self)
+        await nearby.updateProvisionedInfo(["harness": .bool(true)])
+        try await nearby.start()
+        sessionRole = role
+        self.trustedPeer = trustedPeer
+        self.nearby = nearby
+    }
+}
+
+private struct SharedKeySetup: View {
+    let start: (NearbySession, NearbyConfiguration.Role) async throws -> Void
+
     @State private var role: NearbyConfiguration.Role = .automatic
     @State private var includePeerToPeer = false
     @State private var encodedKey = ""
@@ -25,19 +75,6 @@ struct ContentView: View {
     @State private var status: String?
 
     var body: some View {
-        Group {
-            if let nearby {
-                SessionView(nearby: nearby, role: role) {
-                    self.nearby = nil
-                }
-            } else {
-                setupView
-            }
-        }
-        .padding()
-    }
-
-    private var setupView: some View {
         Form {
             Section("Discovery") {
                 Picker("Role", selection: $role) {
@@ -99,19 +136,7 @@ struct ContentView: View {
 
     private func copyKey() {
         guard let sharedKey else { return }
-        let text = sharedKey.base64EncodedString()
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        guard NSPasteboard.general.setString(text, forType: .string) else {
-            status = "Could not copy the key."
-            return
-        }
-        #else
-        UIPasteboard.general.setItems([[UTType.plainText.identifier: text]], options: [
-            .expirationDate: Date.now.addingTimeInterval(120)
-        ])
-        #endif
-        status = "Key copied."
+        status = HarnessClipboard.copy(sharedKey.base64EncodedString()) ? "Key copied." : "Could not copy the key."
     }
 
     private func startSession() async {
@@ -126,15 +151,9 @@ struct ContentView: View {
             includePeerToPeer: includePeerToPeer,
             sharedKey: sharedKey
         ))
-        let nearby = NearbyModel(session: session)
-        nearby.register(TestTextMessage.self)
-        nearby.register(TestCounterMessage.self)
-        await nearby.updateProvisionedInfo(["harness": .bool(true)])
-
         do {
-            try await nearby.start()
+            try await start(session, role)
             encodedKey = ""
-            self.nearby = nearby
         } catch {
             status = error.localizedDescription
         }
@@ -144,19 +163,22 @@ struct ContentView: View {
 private struct SessionView: View {
     @Bindable var nearby: NearbyModel
     let role: NearbyConfiguration.Role
+    let trustedPeer: NearbyTrustedPeer?
     let onStop: () -> Void
 
     @State private var counter = 0
     @State private var isStopping = false
     @State private var actionError: String?
+    @State private var showsRemovalConfirmation = false
+    @State private var removedTrustedPeer = false
 
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Text(role.rawValue.capitalized)
+                Text(nearby.isActive ? role.rawValue.capitalized : "Session inactive")
                     .font(.headline)
                 Spacer()
-                Button("Stop Session") {
+                Button(nearby.isActive ? "Stop Session" : "Back to Setup") {
                     Task {
                         isStopping = true
                         await nearby.stop()
@@ -164,6 +186,19 @@ private struct SessionView: View {
                     }
                 }
                 .disabled(isStopping)
+            }
+
+            if let trustedPeer {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(trustedPeer.displayName)
+                        Text("Device ID: \(trustedPeer.harnessID)")
+                            .font(.caption.monospaced())
+                    }
+                    Spacer()
+                    Button("Remove Trust", role: .destructive) { showsRemovalConfirmation = true }
+                        .disabled(isStopping || removedTrustedPeer)
+                }
             }
 
             HStack {
@@ -212,6 +247,26 @@ private struct SessionView: View {
             }
             NearbyLogView(entries: nearby.log)
                 .layoutPriority(1)
+        }
+        .confirmationDialog(
+            "Remove trusted device?",
+            isPresented: $showsRemovalConfirmation,
+            titleVisibility: .visible,
+            presenting: trustedPeer
+        ) { peer in
+            Button("Remove Device", role: .destructive) { revoke(peer) }
+        } message: { peer in
+            Text("Remove \(peer.displayName) (\(peer.harnessID)). This ends the session and you’ll need to pair again.")
+        }
+    }
+
+    private func revoke(_ peer: NearbyTrustedPeer) {
+        do {
+            try NearbyPairing().revoke(peer.id)
+            removedTrustedPeer = true
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
         }
     }
 

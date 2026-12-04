@@ -24,14 +24,6 @@ protocol NearbyConnection: Sendable {
     func send(_ data: Data, completion: @escaping @Sendable (Result<Void, any Error>) -> Void)
 }
 
-extension NearbyConnection {
-    func send(_ data: Data) async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            send(data) { continuation.resume(with: $0) }
-        }
-    }
-}
-
 enum NearbyConnectionEvent: Sendable {
     case ready
     case frame(Data)

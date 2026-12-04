@@ -31,6 +31,8 @@ private final class TestConnection: NearbyConnection, @unchecked Sendable {
 private final class TestTransport: NearbyTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var connections: [TestConnection] = []
+    private var configuredKey: Data?
+    var tlsKey: Data? { lock.withLock { configuredKey } }
     private var callbacks: [@Sendable (NearbyNetworkEvent) -> Void] = []
     var dials: [TestConnection] { lock.withLock { connections } }
     var emit: @Sendable (NearbyNetworkEvent) -> Void { lock.withLock { callbacks.last! } }
@@ -44,11 +46,18 @@ private final class TestTransport: NearbyTransport, @unchecked Sendable {
         return connection
     }
 
-    func session(_ config: NearbyConfiguration) throws -> NearbySession {
-        let session = NearbySession(configuration: config, localID: UUID().uuidString) { _, _, _, callback in
-            self.lock.withLock { self.callbacks.append(callback) }
+    var factory: NearbySession.TransportFactory {
+        { configuration, _, _, callback in
+            self.lock.withLock {
+                self.callbacks.append(callback)
+                self.configuredKey = configuration.sharedKey
+            }
             return self
         }
+    }
+
+    func session(_ config: NearbyConfiguration) throws -> NearbySession {
+        let session = NearbySession(configuration: config, localID: UUID().uuidString, makeTransport: factory)
         try session.start(serviceType: "nearby")
         return session
     }
@@ -69,6 +78,230 @@ struct NearbyTransportSessionTests {
     private func hello(role: NearbyConfiguration.Role = .advertiser, id: String? = nil) throws -> Data {
         let configuration = NearbyConfiguration(peerDisplayName: "Twin", role: role)
         return try NearbyHello(id: id ?? remote, configuration: configuration, discoveryInfo: ["phase": "two"]).encoded()
+    }
+
+    private struct Enrollment {
+        let backend = NearbyPairingMemoryBackend()
+        let namespace = UUID().uuidString
+        let local: NearbyPairing
+        let other: NearbyPairing
+        let otherID: UUID
+
+        init() throws {
+            local = try NearbyPairing(storage: NearbyPairingStorage(namespace: namespace, backend: backend))
+            other = try NearbyPairing(storage: NearbyPairingStorage(namespace: UUID().uuidString,
+                                                                     backend: NearbyPairingMemoryBackend()))
+            otherID = try other.localID()
+            try enroll()
+        }
+
+        func enroll() throws {
+            let invitation = try local.createInvitation(displayName: "Local")
+            let response = try other.acceptInvitation(invitation, displayName: "Twin")
+            _ = try local.confirmResponse(response)
+        }
+
+        func reopenLocal() throws -> NearbyPairing {
+            try NearbyPairing(storage: NearbyPairingStorage(namespace: namespace, backend: backend))
+        }
+
+        func session(on network: TestTransport, role: NearbyConfiguration.Role) throws -> NearbySession {
+            // A caller-supplied group key must never override the selected peer's enrollment.
+            let config = NearbyConfiguration(pingPolicy: nil, role: role, sharedKey: Data(repeating: 42, count: 32))
+            let session = try NearbySession(configuration: config, pairing: reopenLocal(), trustedPeerID: otherID,
+                                            makeTransport: network.factory)
+            try session.start(serviceType: "nearby")
+            return session
+        }
+    }
+
+    @Test func pairedSessionChecksBothHellosAndRefusesSameNameImpostor() async throws {
+        let enrollment = try Enrollment()
+        let pairedID = enrollment.otherID.uuidString
+        let impostor = NearbyPeer(id: .init(rawValue: UUID().uuidString), displayName: "Twin")
+        let browser = TestTransport()
+        let outgoing = try enrollment.session(on: browser, role: .browser)
+        #expect(outgoing.configuration.sharedKey == nil)
+        #expect(try browser.tlsKey == enrollment.other.sessionKey(for: enrollment.local.localID()))
+        browser.emit(.found(id: impostor.id.rawValue, displayName: "Twin", discoveryInfo: [:], role: .advertiser))
+        #expect(browser.dials.isEmpty)
+        #expect(outgoing.peers.isEmpty)
+        await #expect(throws: NearbyError.peerNotConnected(impostor.id)) { try await outgoing.connect(to: impostor) }
+
+        browser.emit(.found(id: pairedID, displayName: "Twin", discoveryInfo: [:], role: .advertiser))
+        let dial = try #require(browser.dials.first)
+        dial.emit(.ready)
+        #expect(try NearbyHello.decode(#require(dial.sent.first)).id == enrollment.local.localID().uuidString)
+        dial.emit(.frame(try hello(id: impostor.id.rawValue)))
+        #expect(dial.isCancelled)
+        #expect(outgoing.peers.first?.lastConnectedAt == nil)
+        await outgoing.stop()
+
+        let listener = TestTransport()
+        let incoming = try enrollment.session(on: listener, role: .advertiser)
+        let socket = TestConnection()
+        listener.emit(.incoming(socket))
+        socket.emit(.ready)
+        socket.emit(.frame(try hello(role: .browser, id: impostor.id.rawValue)))
+        socket.emit(.frame(try Data(nearbyMessage: ProvisionMessage(info: ["leak": .bool(true)]))))
+        #expect(socket.isCancelled)
+        #expect(socket.sent.isEmpty)
+        #expect(incoming.peers.isEmpty)
+        await incoming.stop()
+    }
+
+    @Test func trustedSessionReconnectsAndRevocationStopsTrafficAcrossControllers() async throws {
+        let enrollment = try Enrollment()
+        let net = TestTransport()
+        let session = try enrollment.session(on: net, role: .browser)
+        let peerID = enrollment.otherID.uuidString
+        net.emit(.found(id: peerID, displayName: "Renamed", discoveryInfo: [:], role: .advertiser))
+        #expect(session.peers.first?.displayName == "Twin")
+        let first = try #require(net.dials.first)
+        first.emit(.ready)
+        first.emit(.frame(try hello(id: peerID)))
+        net.emit(.found(id: peerID, displayName: "Forged", discoveryInfo: ["fake": "true"], role: .advertiser))
+        #expect(session.peers.first?.displayName == "Twin")
+        #expect(session.peers.first?.discoveryInfo == ["phase": "two"])
+        let peer = try #require(session.peers.first)
+        #expect(peer.state == .connected)
+        try await session.send(Note(text: "before"), to: peer)
+        first.emit(.closed(nil))
+        let deadline = ContinuousClock.now + .seconds(4)
+        while net.dials.count < 2 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        let second = try #require(net.dials.last)
+        try #require(second.id != first.id)
+        second.emit(.ready)
+        second.emit(.frame(try hello(id: peerID)))
+        second.emit(.frame(try Data(nearbyMessage: ProvisionMessage(info: ["before": .bool(true)]))))
+        #expect(session.peers.first?.state == .provisioned)
+        let queued = net.emit
+        let framesBefore = second.sent
+
+        try enrollment.local.revoke(enrollment.otherID)
+        #expect(!session.isActive)
+        #expect(second.isCancelled)
+        #expect(session.peers.first?.state == .offline)
+        await #expect(throws: (any Error).self) { try await session.send(Note(text: "after"), to: peer) }
+        await #expect(throws: (any Error).self) { try await session.broadcast(Note(text: "after")) }
+        await session.updateProvisionedInfo(["after": .bool(true)])
+        second.emit(.frame(try Data(nearbyMessage: ProvisionMessage(info: ["after": .bool(true)]))))
+        let late = TestConnection()
+        queued(.incoming(late))
+        queued(.found(id: peerID, displayName: "Stale", discoveryInfo: [:], role: .advertiser))
+        #expect(late.isCancelled)
+        #expect(net.dials.count == 2)
+        #expect(second.sent == framesBefore)
+        #expect(session.peers.first?.provisionedInfo == ["before": .bool(true)])
+        #expect(throws: (any Error).self) { try session.start(serviceType: "nearby") }
+        #expect(throws: (any Error).self) { try enrollment.session(on: TestTransport(), role: .browser) }
+
+        try enrollment.other.revoke(enrollment.local.localID())
+        try enrollment.enroll()
+        #expect(throws: (any Error).self) { try session.start(serviceType: "nearby") }
+        let replacementNetwork = TestTransport()
+        let replacement = try enrollment.session(on: replacementNetwork, role: .browser)
+        #expect(replacementNetwork.tlsKey != net.tlsKey)
+        #expect(replacement.isActive)
+        await replacement.stop()
+    }
+
+    @Test func replacingPairingWhileConnectedRequiresNewSession() async throws {
+        let enrollment = try Enrollment()
+        let net = TestTransport()
+        let session = try enrollment.session(on: net, role: .advertiser)
+        let first = TestConnection()
+        net.emit(.incoming(first))
+        first.emit(.ready)
+        first.emit(.frame(try hello(role: .browser, id: enrollment.otherID.uuidString)))
+        try #require(session.peers.first?.state == .connected)
+
+        try enrollment.enroll()
+        #expect(!session.isActive)
+        #expect(first.isCancelled)
+        #expect(throws: (any Error).self) { try session.start(serviceType: "nearby") }
+        let freshNetwork = TestTransport()
+        let fresh = try enrollment.session(on: freshNetwork, role: .advertiser)
+        #expect(freshNetwork.tlsKey != net.tlsKey)
+        await fresh.stop()
+    }
+
+    private struct DecodeNotification: NearbyMessage {
+        static let kind = "test.decode-notification"
+        let name: String
+
+        init(name: String) { self.name = name }
+
+        init(from decoder: any Decoder) throws {
+            name = try decoder.singleValueContainer().decode(String.self)
+            NotificationCenter.default.post(name: .init(name), object: nil)
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var value = encoder.singleValueContainer()
+            try value.encode(name)
+        }
+    }
+
+    @Test func revocationDuringCustomDecodingSuppressesMessageDelivery() async throws {
+        let enrollment = try Enrollment()
+        let net = TestTransport()
+        var session: NearbySession? = try enrollment.session(on: net, role: .advertiser)
+        session?.register(DecodeNotification.self)
+        let socket = TestConnection()
+        net.emit(.incoming(socket))
+        socket.emit(.ready)
+        socket.emit(.frame(try hello(role: .browser, id: enrollment.otherID.uuidString)))
+        try #require(session?.peers.first?.state == .connected)
+        let events = try #require(session?.events())
+
+        let notificationName = UUID().uuidString
+        let observer = NotificationCenter.default.addObserver(forName: .init(notificationName), object: nil, queue: nil) { _ in
+            let revoked = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async {
+                defer { revoked.signal() }
+                do { try enrollment.local.revoke(enrollment.otherID) }
+                catch { Issue.record("Revocation failed during decode") }
+            }
+            #expect(revoked.wait(timeout: .now() + 2) == .success)
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        socket.emit(.frame(try Data(nearbyMessage: DecodeNotification(name: notificationName))))
+        #expect(socket.isCancelled)
+        #expect(session?.isActive == false)
+        session = nil
+        for await event in events {
+            if case .messageReceived = event { Issue.record("Delivered a message after revocation") }
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func trustReadFailureClosesSessionBeforeSendingOrReceiving(sendFirst: Bool) async throws {
+        let enrollment = try Enrollment()
+        let net = TestTransport()
+        let session = try enrollment.session(on: net, role: .advertiser)
+        let socket = TestConnection()
+        net.emit(.incoming(socket))
+        socket.emit(.ready)
+        socket.emit(.frame(try hello(role: .browser, id: enrollment.otherID.uuidString)))
+        let peer = try #require(session.peers.first)
+        try #require(peer.state == .connected)
+        let sent = socket.sent
+
+        // Simulate an unreadable record changed outside the process, without a notification.
+        let oldRecord = try #require(enrollment.backend.load(namespace: enrollment.namespace))
+        let damaged = NearbyPairingSnapshot(revision: Data(repeating: 0, count: 16), payload: Data())
+        try #require(enrollment.backend.replace(namespace: enrollment.namespace, expected: oldRecord.revision, with: damaged))
+        if sendFirst {
+            await #expect(throws: (any Error).self) { try await session.send(Note(text: "blocked"), to: peer) }
+        } else {
+            socket.emit(.frame(try Data(nearbyMessage: ProvisionMessage(info: ["blocked": .bool(true)]))))
+        }
+        #expect(!session.isActive)
+        #expect(socket.isCancelled)
+        #expect(socket.sent == sent)
+        #expect(session.peers.first?.provisionedInfo.isEmpty == true)
+        #expect(throws: (any Error).self) { try session.start(serviceType: "nearby") }
     }
 
     @Test func manualConnectionHandshakeAndTypedTraffic() async throws {

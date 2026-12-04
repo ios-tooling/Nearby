@@ -24,9 +24,26 @@ struct NearbyTLSHandshakeTests {
 
     @Test(arguments: [true, false])
     func loopbackHandshake(keysMatch: Bool) async throws {
-        let key = Data(repeating: 11, count: 32)
-        let clientKey = keysMatch ? key : Data(repeating: 22, count: 32)
-        let listenerParameters = try NearbyTLS.parameters(for: .init(sharedKey: key))
+        let backend = NearbyPairingMemoryBackend()
+        let serverStore = try NearbyPairingStorage(namespace: UUID().uuidString, backend: backend)
+        let clientStore = try NearbyPairingStorage(namespace: UUID().uuidString, backend: backend)
+        let serverPairing = NearbyPairing(storage: serverStore)
+        let clientPairing = NearbyPairing(storage: clientStore)
+        let serverID = try serverPairing.localID()
+        let clientID = try clientPairing.localID()
+        func enroll() throws {
+            let invite = try serverPairing.createInvitation(displayName: "Mac")
+            let response = try clientPairing.acceptInvitation(invite, displayName: "Phone")
+            try serverPairing.confirmResponse(response)
+        }
+        try enroll()
+        let clientKey = try #require(try clientPairing.sessionKey(for: serverID))
+        if !keysMatch {
+            try serverPairing.revoke(clientID)
+            try enroll()
+        }
+        let listenerKey = try #require(try serverPairing.sessionKey(for: clientID))
+        let listenerParameters = try NearbyTLS.parameters(for: .init(sharedKey: listenerKey))
         let clientParameters = try NearbyTLS.parameters(for: .init(sharedKey: clientKey))
         let host = NWEndpoint.Host.ipv4(.loopback)
         listenerParameters.requiredLocalEndpoint = .hostPort(host: host, port: .any)
