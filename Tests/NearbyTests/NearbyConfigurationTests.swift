@@ -42,12 +42,10 @@ struct NearbyConfigurationTests {
         }
     }
 
-    @Test func rejectsMissingUDPBonjourService() throws {
+    @Test func acceptsTCPOnlyBonjourService() throws {
         let bundle = try makeBundle(services: ["_nearby._tcp"])
 
-        #expect(throws: NearbyError.missingBonjourUDPService("nearby")) {
-            try NearbyConfiguration().validate(serviceType: "nearby", bundle: bundle)
-        }
+        try NearbyConfiguration().validate(serviceType: "nearby", bundle: bundle)
     }
 
     @Test func rejectsInvalidServiceTypesBeforeCheckingBonjourEntries() throws {

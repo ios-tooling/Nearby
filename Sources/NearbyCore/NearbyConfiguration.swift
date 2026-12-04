@@ -1,6 +1,13 @@
 import Foundation
 
 public struct NearbyConfiguration: Sendable {
+    public enum Role: String, Codable, Sendable {
+        /// Browse and advertise, electing one initiator for each pair.
+        case automatic
+        case browser
+        case advertiser
+    }
+
     public enum InvitationPolicy: Sendable {
         case automatic
         case rejectAll
@@ -18,6 +25,11 @@ public struct NearbyConfiguration: Sendable {
         public static let withoutTimeout = PingPolicy(interval: .seconds(3), timeout: nil)
     }
 
+    public var role: Role
+    public var includePeerToPeer: Bool
+    /// A 32-byte random TLS key supplied to both devices through a trusted channel.
+    /// Keep this key private. Starting a session without a valid key throws.
+    public var sharedKey: Data?
     public var serviceType: String?
     public var peerDisplayName: String
     public var discoveryInfo: [String: String]
@@ -33,8 +45,14 @@ public struct NearbyConfiguration: Sendable {
         invitationPolicy: InvitationPolicy = .automatic,
         pingPolicy: PingPolicy? = .init(),
         automaticallyConnectsDiscoveredPeers: Bool = true,
-        automaticallyReconnectsKnownPeers: Bool = true
+        automaticallyReconnectsKnownPeers: Bool = true,
+        role: Role = .automatic,
+        includePeerToPeer: Bool = false,
+        sharedKey: Data? = nil
     ) {
+        self.role = role
+        self.includePeerToPeer = includePeerToPeer
+        self.sharedKey = sharedKey
         self.serviceType = serviceType
         self.peerDisplayName = peerDisplayName
         self.discoveryInfo = discoveryInfo
@@ -77,9 +95,7 @@ public extension NearbyConfiguration {
         }
 
         let tcpID = "_\(serviceType)._tcp"
-        let udpID = "_\(serviceType)._udp"
 
         guard services.contains(tcpID) else { throw NearbyError.missingBonjourTCPService(serviceType) }
-        guard services.contains(udpID) else { throw NearbyError.missingBonjourUDPService(serviceType) }
     }
 }

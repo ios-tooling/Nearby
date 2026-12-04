@@ -66,6 +66,10 @@ public final class NearbyModel {
         try await session.send(message, to: peer)
     }
 
+    public func connect(to peer: NearbyPeer) async throws {
+        try await session.connect(to: peer)
+    }
+
     public func broadcast<Message: NearbyMessage>(_ message: Message) async throws {
         try await session.broadcast(message)
     }
@@ -123,7 +127,7 @@ public final class NearbyModel {
 
         case .messageReceived(let message, let peer):
             upsert(peer)
-            appendLog("Received \(type(of: message).kind) from \(peer.displayName): \(String(describing: message))")
+            appendLog("Received \(type(of: message).kind) from \(peer.displayName)")
 
         case .pingReceived(let peer):
             upsert(peer)

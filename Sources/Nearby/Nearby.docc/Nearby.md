@@ -7,16 +7,17 @@ Use `NearbySession` to discover nearby peers, observe connection events, and exc
 Nearby is split into three package targets:
 
 - `NearbyCore` contains public models, errors, message envelopes, and event types.
-- `Nearby` contains the MultipeerConnectivity transport and re-exports `NearbyCore`.
+- `Nearby` contains the Bonjour and Network.framework transport and re-exports `NearbyCore`.
 - `NearbySwiftUI` contains `NearbyModel` and reusable SwiftUI views.
 
 The primary API is an async event stream:
 
 ```swift
-let session = NearbySession(configuration: .init(serviceType: "nearby"))
+let session = NearbySession(configuration: .init(serviceType: "nearby", sharedKey: pairKey))
+let events = session.events()
 try await session.start()
 
-for await event in session.events() {
+for await event in events {
     // React to discovery, connection, message, and error events.
 }
 ```

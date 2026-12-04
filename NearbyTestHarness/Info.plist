@@ -5,7 +5,8 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_nearby._tcp</string>
-		<string>_nearby._udp</string>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Discover and connect to other devices running the Nearby test harness.</string>
 </dict>
 </plist>

@@ -35,28 +35,6 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		B50CE8B62D9233AA004F81EF /* Exceptions for "Tests" folder in "NearbyTestHarness" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				NearbyTestHarnessTests/NearbyTestHarnessTests.swift,
-				NearbyTestHarnessUITests/NearbyTestHarnessUITests.swift,
-				NearbyTestHarnessUITests/NearbyTestHarnessUITestsLaunchTests.swift,
-				NearbySwiftUITests/NearbyModelTests.swift,
-				NearbyTests/BuiltInMessagesTests.swift,
-				NearbyTests/JSONValueTests.swift,
-				NearbyTests/MCPeerIDNearbyTests.swift,
-				NearbyTests/NearbyConfigurationTests.swift,
-				NearbyTests/NearbyConnectionRoleTests.swift,
-				NearbyTests/NearbyErrorTests.swift,
-				NearbyTests/NearbyEventBrokerTests.swift,
-				NearbyTests/NearbyLogEntryTests.swift,
-				NearbyTests/NearbyMessageTests.swift,
-				NearbyTests/NearbyPeerTests.swift,
-				NearbyTests/NearbyPeerLifecycleTests.swift,
-				NearbyTests/NearbySessionTests.swift,
-			);
-			target = B50CE86E2D92336D004F81EF /* NearbyTestHarness */;
-		};
 		B50CE8B72D9233AA004F81EF /* Exceptions for "Tests" folder in "NearbyTestHarnessTests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -93,7 +71,6 @@
 		B50CE8AD2D9233AA004F81EF /* Tests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				B50CE8B62D9233AA004F81EF /* Exceptions for "Tests" folder in "NearbyTestHarness" target */,
 				B50CE8B72D9233AA004F81EF /* Exceptions for "Tests" folder in "NearbyTestHarnessTests" target */,
 				B50CE8B82D9233AA004F81EF /* Exceptions for "Tests" folder in "NearbyTestHarnessUITests" target */,
 			);
@@ -166,7 +143,6 @@
 			);
 			fileSystemSynchronizedGroups = (
 				B50CE8712D92336D004F81EF /* NearbyTestHarness */,
-				B50CE8AD2D9233AA004F81EF /* Tests */,
 			);
 			name = NearbyTestHarness;
 			packageProductDependencies = (
@@ -250,7 +226,7 @@
 			mainGroup = B50CE8662D92336D004F81EF;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				B50CE8E72D92353F004F81EF /* XCLocalSwiftPackageReference "../Nearby" */,
+				B50CE8E72D92353F004F81EF /* XCLocalSwiftPackageReference "." */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B50CE8702D92336D004F81EF /* Products */;
@@ -449,7 +425,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = NearbyTestHarness/Resources/NearbyTestHarness.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = NearbyTestHarness/Resources/NearbyTestHarness.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
@@ -458,7 +434,6 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearbyTestHarness/Info.plist;
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "To find other devices";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -490,7 +465,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = NearbyTestHarness/Resources/NearbyTestHarness.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = NearbyTestHarness/Resources/NearbyTestHarness.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
@@ -499,7 +474,6 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearbyTestHarness/Info.plist;
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "To find other devices";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -658,9 +632,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		B50CE8E72D92353F004F81EF /* XCLocalSwiftPackageReference "../Nearby" */ = {
+		B50CE8E72D92353F004F81EF /* XCLocalSwiftPackageReference "." */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../Nearby;
+			relativePath = .;
 		};
 /* End XCLocalSwiftPackageReference section */
 

@@ -24,8 +24,7 @@ let package = Package(
             name: "NearbyCore"),
         .target(
             name: "Nearby",
-            dependencies: ["NearbyCore"],
-            path: "Sources/NearbyMultipeer"),
+            dependencies: ["NearbyCore"]),
         .target(
             name: "NearbySwiftUI",
             dependencies: ["Nearby"],
